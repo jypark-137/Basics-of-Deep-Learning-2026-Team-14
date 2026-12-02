@@ -22,6 +22,7 @@ from ..model.checkpoint import ANCHOR_STAGE, BASE_STAGE, OFP_STAGE, checkpoint_h
 from device_utils import add_device_argument, resolve_device
 from ..utils.io import atomic_torch_save, file_sha256, frozen_state_sha256
 from ..utils.utils import profile_pose_macs, seed_all
+from . import ranking as ranking_module
 from .get_calibration_data import calibration_options, collect_training_features, get_activation_and_calibration_features, get_config_and_indices, uniform_widths
 from ..species import add_species_argument, normalize_species, species_slug
 from ..utils.console import CommandParser, command_output, detail, display_path
@@ -376,7 +377,14 @@ def get_args_parser():
     parser.add_argument("--strategy", choices=("optimize", "prune"), default="optimize",
                         help="optimize is vanilla OFP; prune disables reconstruction for ablation")
     parser.add_argument("--skip-attention", action="store_true", help="MLP-only ablation; skip attention SVD")
+    parser.add_argument("--skip-mlp", action="store_true", help="Attention-only ablation; skip MLP pruning")
     parser.add_argument("--calibration-samples", type=int, default=128)
+    parser.add_argument("--ranking", choices=("nuwa",) + ranking_module.KINDS, default="nuwa",
+                        help="Neuron ranking; nuwa keeps the original activation score")
+    parser.add_argument("--blend-with", choices=("nuwa",) + ranking_module.KINDS,
+                        help="Blend --ranking with this ranking by within-layer rank")
+    parser.add_argument("--blend-lambda", type=float, default=0.5, help="Weight of --blend-with in [0, 1]")
+    parser.add_argument("--damp", type=float, help="Relative eigenvalue floor for OBS rankings; default rcond^2 of the pinv")
     add_device_argument(parser)
     parser.add_argument("--out-dir", help="Default: an ofp_<rate> folder beside anchor.pth")
     parser.add_argument("--seed", type=int, default=42)
@@ -401,6 +409,8 @@ def run(args, parser=None):
         parser.error(str(error))
     if args.calibration_samples <= 0:
         parser.error("calibration-samples must be positive")
+    if not 0.0 <= args.blend_lambda <= 1.0:
+        parser.error("blend-lambda must lie in [0, 1]")
     try:
         device = resolve_device(args.device)
     except ValueError as error:
@@ -473,6 +483,8 @@ def run(args, parser=None):
     target_macs = original_profile["pose_macs"] * (1 - args.pruning_rate)
     # Preserve the supplied pruning_vit's integer budget convention.
     prune_count = max(0, int((mha_profile["pose_macs"] - target_macs) / unit_costs[0]))
+    if args.skip_mlp:
+        prune_count = 0
     try:
         targets = uniform_widths(anchor_widths, prune_count) if prune_count else anchor_widths
     except ValueError as error:
@@ -481,7 +493,7 @@ def run(args, parser=None):
     output_dir.mkdir(parents=True, exist_ok=False)
     calibration = {"training_crops_processed": 0, "calibration_crops": 0,
                    "reason": "Attention/SKP already meets the integer MLP budget"}
-    mlp_report = []
+    mlp_report, ranking_report = [], []
     with tempfile.TemporaryDirectory(prefix="ofp_work_", dir=str(output_dir)) as temporary:
         temporary_dir = Path(temporary)
         if prune_count:
@@ -490,6 +502,14 @@ def run(args, parser=None):
             )
             np.savez_compressed(output_dir / "activation_scores.npz",
                                 **{"block_{}".format(i): score for i, score in enumerate(scores)})
+            if args.ranking != "nuwa" or args.blend_with:
+                print("Ranking neurons: {}{}".format(args.ranking, " + " + args.blend_with if args.blend_with else ""), flush=True)
+                scores, ranking_report = ranking_module.score_blocks(
+                    [block.mlp.fc2.weight.detach().cpu().double().numpy() for block in model.backbone.blocks],
+                    paths, targets, scores, args.ranking, args.blend_with, args.blend_lambda, args.damp,
+                )
+                np.savez_compressed(output_dir / "ranking_scores.npz",
+                                    **{"block_{}".format(i): score for i, score in enumerate(scores)})
             mlp_report = prune_mlps(model, targets, scores, paths, args.strategy)
         if frozen_state_sha256(model, protected_keys) != protected_hash:
             raise RuntimeError("A protected pose-head, normalization, residual or bias tensor changed")
@@ -521,6 +541,8 @@ def run(args, parser=None):
             "after_attention_profile": mha_profile, "final_profile": final_profile,
             "anchor_hidden_sizes": anchor_widths, "hidden_sizes": hidden_sizes(model),
             "attention": attention_report, "mlp": mlp_report,
+            "ranking": {"kind": args.ranking, "blend_with": args.blend_with, "blend_lambda": args.blend_lambda,
+                        "damp": args.damp, "blocks": ranking_report},
             "protected_state_unchanged": True, "heatmap_shape": list(expected_shape),
             "edge_val_ap": None,
         }

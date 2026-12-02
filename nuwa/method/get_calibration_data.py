@@ -109,7 +109,8 @@ def collect_training_features(cfg, model, args, species, split_id, token_counts,
         raise ValueError("No usable training crops remain for {}".format(species))
     model.to(args.device)
     count = min(2, len(dataset)) if args.smoke_test else len(dataset)
-    capture_features = args.strategy == "optimize"
+    # Feature-based rankings (--ranking) need the stored features even when fc2 is not refit.
+    capture_features = args.strategy == "optimize" or getattr(args, "ranking", "nuwa") != "nuwa"
     samples = min(args.calibration_samples, count) if capture_features else 0
     chosen = sorted(random.Random(args.seed).sample(range(count), samples))
     slots = {index: slot for slot, index in enumerate(chosen)}
