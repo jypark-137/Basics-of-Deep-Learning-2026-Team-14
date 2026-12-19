@@ -123,6 +123,8 @@ def get_gflops(model=None, config=None, input_size=None):
         return count / 1e9
     cfg = None
     if model is None:
+        from ..model.vit_backbone import ensure_vit_backbone
+        ensure_vit_backbone()
         from mmpose.models import build_posenet
         cfg = pose_config(config)
         model = build_posenet(cfg.model)

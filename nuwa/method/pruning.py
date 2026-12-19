@@ -506,6 +506,8 @@ def run(args, parser=None):
     seed_all(args.seed)
 
     from mmcv import Config
+    from ..model.vit_backbone import ensure_vit_backbone
+    ensure_vit_backbone()
     from mmpose.models import build_posenet
 
     cfg = Config.fromfile(str(config_path))

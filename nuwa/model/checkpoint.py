@@ -122,6 +122,8 @@ def load_anchor_model(cfg, checkpoint_path, device="auto"):
     A normal unmodified ViTPose loader cannot infer variable MLP widths from
     a state_dict. Use this loader or engine/eval.py for anchor.pth.
     """
+    from .vit_backbone import ensure_vit_backbone
+    ensure_vit_backbone()
     from mmpose.models import build_posenet
 
     payload = torch.load(str(resolve_input_file(checkpoint_path, "checkpoint")), map_location="cpu")
@@ -167,6 +169,8 @@ def restore_ofp_state(model, payload):
 
 def load_nuwa_model(cfg, checkpoint_path, device="auto"):
     """Reconstruct either an SKP anchor or an OFP checkpoint."""
+    from .vit_backbone import ensure_vit_backbone
+    ensure_vit_backbone()
     from mmpose.models import build_posenet
 
     payload = torch.load(str(resolve_input_file(checkpoint_path, "checkpoint")), map_location="cpu")
@@ -187,6 +191,8 @@ def geometry(cfg):
 
 
 def load_pose_checkpoint(cfg, checkpoint_path, device="auto"):
+    from .vit_backbone import ensure_vit_backbone
+    ensure_vit_backbone()
     from mmpose.models import build_posenet
 
     payload = torch.load(str(resolve_input_file(checkpoint_path, "checkpoint")), map_location="cpu")

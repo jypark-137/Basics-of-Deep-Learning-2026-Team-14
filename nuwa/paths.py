@@ -2,21 +2,14 @@
 
 
 from pathlib import Path
-import sys
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_ROOT.parent
-VITPOSE_ROOT = PROJECT_ROOT / "vitpose"
 DEFAULT_SPECIES = "dog"
-DEFAULT_CONFIG = str(VITPOSE_ROOT / "configs/animal/2d_kpt_sview_rgb_img/"
-                     "topdown_heatmap/ap10k/ViTPose_base_ap10k_256x192.py")
+DEFAULT_CONFIG = str(PROJECT_ROOT / "configs/ViTPose_base_ap10k_256x192.py")
 DEFAULT_CHECKPOINT = str(PROJECT_ROOT / "checkpoints/split_base/ap10k.pth")
 DEFAULT_DATA_ROOT = str(PROJECT_ROOT / "data/ap-10k")
 DEFAULT_OUTPUT_ROOT = PROJECT_ROOT / "outputs"
-
-if (VITPOSE_ROOT / "mmpose").is_dir():
-    if str(VITPOSE_ROOT) not in sys.path:
-        sys.path.insert(0, str(VITPOSE_ROOT))
 
 
 def resolve_project_path(value):

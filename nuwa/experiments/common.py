@@ -15,10 +15,7 @@ import traceback
 
 from ..paths import PROJECT_ROOT
 
-DEFAULT_MODEL_CONFIG = (
-    "vitpose/configs/animal/2d_kpt_sview_rgb_img/topdown_heatmap/"
-    "ap10k/ViTPose_base_ap10k_256x192.py"
-)
+DEFAULT_MODEL_CONFIG = "configs/ViTPose_base_ap10k_256x192.py"
 CONTEXT_DEFAULTS = {
     "checkpoint": "checkpoints/split_base/ap10k.pth",
     "config": DEFAULT_MODEL_CONFIG,

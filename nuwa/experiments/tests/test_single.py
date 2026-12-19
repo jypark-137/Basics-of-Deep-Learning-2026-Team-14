@@ -91,7 +91,7 @@ class SingleMethodChecks(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_help_without_ml_environment(self):
-        result = subprocess.run([sys.executable,'-m','nuwa.experiments.run_taylor','--help'],
+        result = subprocess.run([sys.executable,'-m','nuwa.experiments.run_single','--help'],
                                 cwd=common.PROJECT_ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('--evaluate', result.stdout)

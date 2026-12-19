@@ -12,7 +12,7 @@ from pathlib import Path
 import platform
 from .paths import (
     DEFAULT_CHECKPOINT, DEFAULT_CONFIG, DEFAULT_DATA_ROOT, DEFAULT_OUTPUT_ROOT,
-    DEFAULT_SPECIES, PACKAGE_ROOT, PROJECT_ROOT, VITPOSE_ROOT, resolve_input_file,
+    DEFAULT_SPECIES, PACKAGE_ROOT, PROJECT_ROOT, resolve_input_file,
     resolve_project_path,
 )
 from .dataset.utils import evaluation_paths, move_batch
@@ -32,7 +32,6 @@ def code_fingerprint():
     files.append(PROJECT_ROOT / "main.py")
     for name in ("engine", "method", "model", "dataset", "data", "utils", "tests"):
         files.extend((PACKAGE_ROOT / name).glob("*.py"))
-    files.extend(VITPOSE_ROOT.joinpath("mmpose").rglob("*.py"))
     return fingerprint({str(path.relative_to(PROJECT_ROOT)): file_sha256(path)
                         for path in sorted(files)})
 

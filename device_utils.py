@@ -1,4 +1,4 @@
-"""Shared CPU/CUDA selection for the NuWa and bridge entry points."""
+"""Shared CPU/CUDA selection for NuWa entry points."""
 
 def add_device_argument(parser):
     return parser.add_argument(

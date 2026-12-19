@@ -49,6 +49,8 @@ def get_model(config=None, checkpoint=None, device="auto", *, return_info=False)
     cfg = pose_config(config)
     device = resolve_device(device)
     if checkpoint is None:
+        from .vit_backbone import ensure_vit_backbone
+        ensure_vit_backbone()
         from mmpose.models import build_posenet
         model, info = build_posenet(cfg.model).to(device).eval(), {"stage": "ViTPose-base"}
     else:

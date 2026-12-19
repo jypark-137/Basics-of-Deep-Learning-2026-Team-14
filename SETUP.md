@@ -1,209 +1,175 @@
-# Setup
+# Setup Guide
 
-Use this guide to get from a fresh environment to a working smoke test on
-64-bit Windows or Linux x86-64. Run project commands from the folder containing
-`main.py`. Installation commands below work in PowerShell and Bash.
+This guide walks you through setting up a fresh Python environment, downloading the AP-10K dataset and pretrained ViTPose-B weights, and running a quick verification on 64-bit Windows or Linux (x86-64).
 
-If you already have a working environment, activate it and continue with
-[2. Verify the environment](#2-verify-the-environment).
+Run all commands from the project root (the folder containing `main.py`). The commands below work in both PowerShell and Bash. If your environment is already configured, activate it and skip to [2. Verify the environment](#2-verify-the-environment).
 
-## 1. Install dependencies
+---
 
-This checkout uses the legacy ViTPose/MMPose APIs. Use the pinned versions below
-for a fresh installation, and choose **one** PyTorch/MMCV build: CPU or CUDA.
+## 1. Install Dependencies
+
+NeuWa uses PyTorch 1.11 and MMPose 0.24.0 (`mmcv-full==1.4.8`). Use the pinned versions below for a clean installation, and choose **one** PyTorch/MMCV build: **CPU** or **NVIDIA GPU (CUDA 11.3)**.
 
 | Component | Version |
 | --- | --- |
 | Python | 3.9 |
-| PyTorch / torchvision | 1.11.0 / 0.12.0 |
+| PyTorch / torchvision | `1.11.0` / `0.12.0` |
 | MMCV | `mmcv-full==1.4.8` |
-| MMPose | 0.24.0, bundled under `vitpose/mmpose/` |
-| NumPy / SciPy | 1.23.5 / 1.10.1 |
-| timm / einops | 0.4.9 / 0.6.1 |
+| MMPose | `mmpose==0.24.0` *(installed via PyPI with `--no-deps`)* |
+| NumPy / SciPy | `1.23.5` / `1.10.1` |
+| timm / einops | `0.4.9` / `0.6.1` |
 
-Keep the `vitpose/` source and configs in this checkout. NuWa finds the bundled
-MMPose automatically. The bundled code accepts MMCV 1.3.8 through 1.5.0;
-MMCV 2.x and MMPose 1.x use different APIs.
+> **Note:** ViTPose's plain `ViT` backbone is registered automatically from [nuwa/model/vit_backbone.py](nuwa/model/vit_backbone.py), and self-contained AP-10K model configs live in `configs/`. `mmpose==0.24.0` requires MMCV 1.3.8–1.5.0; MMCV 2.x and MMPose 1.x use incompatible APIs.
 
-### CPU installation
+### Option A: CPU installation
 
 ```console
-conda create -n nuwa_cpu python=3.9 -y
-conda activate nuwa_cpu
+conda create -n neuwa_cpu python=3.9 -y
+conda activate neuwa_cpu
 python -m pip install "pip==24.0" "setuptools==65.5.1" "wheel==0.43.0" "numpy==1.23.5" "opencv-python==4.8.1.78"
 python -m pip install "torch==1.11.0+cpu" "torchvision==0.12.0+cpu" --extra-index-url https://download.pytorch.org/whl/cpu
 python -m pip install "mmcv-full==1.4.8" --only-binary=mmcv-full --find-links https://download.openmmlab.com/mmcv/dist/cpu/torch1.11.0/index.html
 ```
 
-Continue with [shared dependencies](#shared-dependencies).
+### Option B: NVIDIA GPU installation (CUDA 11.3)
 
-### NVIDIA GPU installation
-
-Check GPU access in your terminal first:
+First confirm that your GPU driver is accessible:
 
 ```console
 nvidia-smi
 ```
 
-On a shared server, obtain your GPU allocation before running the check. Keep
-the scheduler's `CUDA_VISIBLE_DEVICES` setting; the first allocated GPU or MIG
-device is normally `cuda:0` inside that session. Site-specific server notes are
-in [WORKFLOW.md](WORKFLOW.md).
-
-Install the CUDA 11.3 builds in a separate environment:
+*(If you are running on a shared GPU cluster, preserve the scheduler's `CUDA_VISIBLE_DEVICES` setting; the first visible device is addressed as `cuda:0`.)*
 
 ```console
-conda create -n nuwa_gpu python=3.9 -y
-conda activate nuwa_gpu
+conda create -n neuwa_gpu python=3.9 -y
+conda activate neuwa_gpu
 python -m pip install "pip==24.0" "setuptools==65.5.1" "wheel==0.43.0" "numpy==1.23.5" "opencv-python==4.8.1.78"
 python -m pip install "torch==1.11.0+cu113" "torchvision==0.12.0+cu113" --extra-index-url https://download.pytorch.org/whl/cu113
 python -m pip install "mmcv-full==1.4.8" --only-binary=mmcv-full --find-links https://download.openmmlab.com/mmcv/dist/cu113/torch1.11.0/index.html
 ```
 
-These recipes use the [official PyTorch 1.11 builds](https://pytorch.org/get-started/previous-versions/#v1110)
-and matching MMCV [CPU](https://download.openmmlab.com/mmcv/dist/cpu/torch1.11.0/index.html)
-or [CUDA 11.3](https://download.openmmlab.com/mmcv/dist/cu113/torch1.11.0/index.html)
-wheels. The CUDA wheels need a compatible NVIDIA driver; a separate CUDA
-toolkit or `nvcc` is not needed to use the prebuilt packages.
+These commands use the official [PyTorch 1.11](https://pytorch.org/get-started/previous-versions/#v1110) and [MMCV 1.4.8](https://mmcv.readthedocs.io/en/v1.4.8/get_started/installation.html) prebuilt wheels. A compatible NVIDIA driver is required; a standalone CUDA toolkit (`nvcc`) is not needed.
 
 ### Shared dependencies
 
-Run these in the environment you chose above:
+Run these commands in the environment you created above:
 
 ```console
 python -m pip install "scipy==1.10.1" "Pillow==11.3.0" "matplotlib==3.9.4"
-python -m pip install "timm==0.4.9" "einops==0.6.1" "xtcocotools==1.14.3" "json-tricks==3.17.3" "munkres==1.1.4"
+python -m pip install "timm==0.4.9" "einops==0.6.1" "xtcocotools==1.14.3" "json-tricks==3.17.3" "munkres==1.14.4"
 python -m pip install "addict==2.4.0" "PyYAML==6.0.3" "yapf==0.43.0"
 python -m pip check
+python -m pip install --no-deps "mmpose==0.24.0"
 ```
 
-The `mmcv-full` distribution supplies the `mmcv` Python module. Keep one MMCV
-distribution installed; see the [MMCV installation guide](https://mmcv.readthedocs.io/en/v1.4.8/get_started/installation.html)
-for binary compatibility details. NumPy and timm are pinned for the bundled
-code. Apex is not required.
+`mmpose==0.24.0` is installed with `--no-deps` because all required runtime dependencies are already pinned above, while its optional legacy `chumpy` dependency is unused for 2D pose estimation and fails under modern pip build isolation. Keep only one MMCV distribution (`mmcv-full`) installed. Apex is not required.
 
-## 2. Verify the environment
+---
 
-Check versions and confirm that Python uses the bundled MMPose:
+## 2. Verify the Environment
+
+Confirm that the packages, `mmpose`, and the registered `ViT` backbone load cleanly, then run the built-in self-test (no dataset or checkpoint required):
 
 ```console
-python -c "import nuwa.paths, torch, mmcv, mmpose; print('torch:', torch.__version__); print('mmcv:', mmcv.__version__); print('mmpose:', mmpose.__version__); print(mmpose.__file__)"
+python -c "import torch, mmcv, mmpose; from nuwa.model.vit_backbone import ensure_vit_backbone; print('torch:', torch.__version__); print('mmcv:', mmcv.__version__); print('mmpose:', mmpose.__version__); print('ViT registered:', ensure_vit_backbone())"
 python main.py self-test
 ```
 
-The MMPose path should end in this checkout's `vitpose/mmpose/__init__.py`.
-Self-test should finish with `Checks passed (...)`. It needs dependencies but
-no dataset or pretrained checkpoint. Add `--verbose` for detailed output.
+`self-test` should end with `Checks passed (...)`. Add `--verbose` for detailed test output.
 
-For a GPU environment, also confirm that PyTorch can see CUDA:
+If you installed the GPU build, also verify CUDA visibility:
 
 ```console
-python -c "import torch; print('CUDA runtime:', torch.version.cuda); print('CUDA available:', torch.cuda.is_available()); assert torch.cuda.is_available(), 'CUDA is unavailable in this environment/session'"
+python -c "import torch; print('CUDA runtime:', torch.version.cuda); print('CUDA available:', torch.cuda.is_available()); assert torch.cuda.is_available(), 'CUDA is unavailable in this environment'"
 ```
 
-For the GPU recipe, expect runtime `11.3` and availability `True`. A CPU
-installation should report availability `False`.
+Expect `CUDA runtime: 11.3` and `CUDA available: True`.
 
-## 3. Add the dataset and checkpoint
+---
 
-Data and pretrained weights are excluded from Git. Arrange them as follows:
+## 3. Download the Dataset and Checkpoint
+
+Datasets and pretrained weights are excluded from Git. Place them in the following layout:
 
 ```text
 project-root/
   main.py
+  configs/                       # AP-10K ViTPose model configs
   nuwa/
-  vitpose/                       # bundled code and model configs
+  tools/
   checkpoints/
     split_base/
-      ap10k.pth                  # pretrained AP-10K ViTPose-B weights
+      ap10k.pth                  # Pretrained AP-10K ViTPose-B weights
   data/
     ap-10k/
       annotations/
         ap10k-train-split1.json
         ap10k-val-split1.json
-        ap10k-test-split1.json    # only needed for test-set evaluation
+        ap10k-test-split1.json   # Required for held-out test evaluation
       data/
-        ...                      # images, matching annotation file_name paths
-  outputs/                       # created by project commands
+        ...                      # AP-10K images matching annotation file_name paths
+  outputs/                       # Created automatically by commands
 ```
 
-### Dataset
+### AP-10K Dataset
 
-Get the images and annotations from the [official AP-10K repository](https://github.com/AlexTheBad/AP-10K#download).
-Preserve the original IDs and official splits. Split 1 is the default; include
-the corresponding annotation files when using split 2 or 3.
+Download the images and official annotations from the [AP-10K repository](https://github.com/AlexTheBad/AP-10K#download), preserving the original IDs and splits. Split 1 is the default (matching the publicly released ViTPose++ weights). To use a different dataset path, pass `--data-root path/to/ap-10k` to `prepare` and subsequent commands.
 
-For another dataset location, pass `--data-root path/to/ap-10k` to both
-`prepare` and subsequent model commands.
+### Pretrained ViTPose-B Checkpoint
 
-### Checkpoint
+Use `checkpoints/split_base/ap10k.pth` with the default [ViTPose-B AP-10K config](configs/ViTPose_base_ap10k_256x192.py) (768 embedding dim, 12 blocks, 12 heads, 17 keypoints).
 
-Use `checkpoints/split_base/ap10k.pth` with the
-[default ViTPose-B AP-10K config](vitpose/configs/animal/2d_kpt_sview_rgb_img/topdown_heatmap/ap10k/ViTPose_base_ap10k_256x192.py).
-The model has 768 embedding dimensions, 12 transformer blocks, 12 attention
-heads and 17 keypoint channels. Other checkpoints need a matching `--config`.
-
-If you have the supplied multi-task source checkpoint instead, place it at
-`checkpoints/vitpose-plus-base.pth` and export its AP-10K task:
+If you downloaded the official multi-task **ViTPose++-B** checkpoint (`vitpose-plus-base.pth`) from the [ViTPose repository](https://github.com/ViTAE-Transformer/ViTPose), place it at `checkpoints/vitpose-plus-base.pth` and extract the AP-10K task weights:
 
 ```console
-python vitpose/tools/model_split.py --source checkpoints/vitpose-plus-base.pth --target checkpoints/split_base --tasks ap10k
+python tools/model_split.py --source checkpoints/vitpose-plus-base.pth --target checkpoints/split_base --tasks ap10k
 ```
 
-This writes `ap10k.pth` into `checkpoints/split_base/`. The `--tasks` option
-selects which task checkpoints to export; omitting it exports all tasks.
+This writes `checkpoints/split_base/ap10k.pth`. Omit `--tasks` to export all tasks.
 
-Relative file paths are resolved from the project root. Absolute paths work
-too. Generated models, logs, configs and reports go under `outputs/` by default;
-source weights stay in `checkpoints/` and prepared annotations in `data/`.
+---
 
-## 4. Check the model and prepare a species
+## 4. Check Model Loading & Prepare a Species
 
 ```console
 python main.py check-model
 python main.py prepare --species dog
 ```
 
-Model commands select CUDA when available and otherwise use CPU. Add
-`--device cpu` to force CPU execution, or `--device cuda:0` to require the first
-visible GPU. An unavailable explicit CUDA selection produces an error.
+Commands automatically select CUDA when available and fall back to CPU otherwise. Pass `--device cpu` to force CPU execution or `--device cuda:0` to require a specific GPU.
 
-Preparation creates dog train/validation annotations under
-`data/ap-10k/annotations/species/dog/` and a config with paths already applied at
-`outputs/nuwa_prepare/dog/split1/config.py`. No Python assignments need to be
-copied. Use `python main.py prepare --list` to see other species.
+`prepare` writes filtered train/validation annotations to `data/ap-10k/annotations/species/<slug>/` without duplicating images. Use `python main.py prepare --list` to list all available species.
 
-## 5. Run a smoke test
+---
+
+## 5. Run a Quick Smoke Test
+
+Verify the end-to-end pipeline with a short smoke test:
 
 ```console
 python main.py derive --species dog --pruning-rate 0.1 --smoke-test --out-dir outputs/dog_smoke
 ```
 
-This performs ten mask updates, prunes using two training crops, verifies model
-reloads, and runs a short comparison. AP evaluation is skipped. Choose a fresh
-output folder if you repeat the test.
+This runs 10 mask updates, prunes with 2 training crops, verifies checkpoint reload equivalence, and skips AP evaluation. Smoke checkpoints verify execution only—not accuracy.
 
-Training batch size defaults to 1. Start there, especially on a MIG allocation;
-increase `--batch-size` for mask learning or fine-tuning only as memory permits.
-Calibration and evaluation use one crop at a time.
+Once this succeeds, see **[README.md](README.md#quick-start)** to run the NeuWa pruning experiments and reproduce the report, or **[GUIDE.md](GUIDE.md)** for full CLI options, SKP derivation, fine-tuning, and photo/video inference.
 
-After the smoke test succeeds, follow [Run the full experiment](README.md#3-run-the-full-experiment)
-in the README. It also covers multiple species, custom paths, saved models,
-comparison and resume options.
+---
 
 ## Troubleshooting
 
-Add `--verbose` to the failing command for diagnostic details.
+Add `--verbose` to any failing command for full diagnostic output.
 
-| Problem | What to check |
+| Issue | Suggested fix |
 | --- | --- |
-| Python uses the wrong environment | Run `python -c "import sys; print(sys.executable)"` and activate the intended conda environment. |
-| CUDA is unavailable | Check `nvidia-smi` inside your allocated session and verify the `+cu113` PyTorch build. Preserve the scheduler's GPU visibility setting. Use `--device cpu` for CPU execution. |
-| No matching MMCV wheel | Use Python 3.9 on Windows/Linux x86-64 and the CPU or CUDA wheel index matching your PyTorch build. |
-| `mmcv._ext`, DLL or undefined-symbol error | Check the PyTorch/MMCV pairing and that only one MMCV distribution is installed. Recreate the environment with the matching wheel if needed. |
-| NumPy ABI error from `xtcocotools` | Check NumPy 1.23.5 and xtcocotools 1.14.3; reinstall matching wheels in the active environment. |
-| Missing `libGL.so.1` or `libgthread-2.0.so.0` on Linux | Install `libgl1` and `libglib2.0-0` on Debian/Ubuntu, or use `opencv-python-headless==4.8.1.78` in place of `opencv-python`. Keep one OpenCV distribution. |
-| Dataset or subset not found | Check the layout above, use the same `--data-root` throughout, and run `prepare` for the selected species and split. |
-| Checkpoint keys or tensor sizes do not match | Pair the checkpoint with its model config. Export mask-only files through `anchor` before using them as models. |
-| CUDA runs out of memory | Use batch size 1, check other GPU processes, and confirm the selected config fits the visible GPU allocation. |
-| Output folder already exists | Use a new `--out-dir` for a fresh run. See [Reuse work](README.md#reuse-work) for matching completed runs and interrupted stages. |
+| Wrong Python environment | Run `python -c "import sys; print(sys.executable)"` and activate the intended conda environment. |
+| CUDA unavailable | Check `nvidia-smi`, verify the `+cu113` PyTorch build, and preserve `CUDA_VISIBLE_DEVICES`. Use `--device cpu` to run on CPU. |
+| No matching MMCV wheel | Ensure Python 3.9 on 64-bit Windows/Linux and use the wheel index matching your PyTorch build (`cpu` or `cu113`). |
+| `mmcv._ext`, DLL, or symbol error | Confirm PyTorch 1.11 + `mmcv-full==1.4.8` compatibility and ensure only one MMCV package is installed. |
+| NumPy ABI error in `xtcocotools` | Verify `numpy==1.23.5` and `xtcocotools==1.14.3` in the active environment. |
+| Missing `libGL.so.1` or `libgthread-2.0.so.0` (Linux) | Install `libgl1` and `libglib2.0-0`, or replace `opencv-python` with `opencv-python-headless==4.8.1.78`. |
+| Dataset or species subset not found | Check the `data/ap-10k/` layout, pass consistent `--data-root` values, and run `prepare` for the selected species and split. |
+| Checkpoint shape or key mismatch | Pair each checkpoint with its matching `--config` (e.g., `configs/ViTPose_small_ap10k_256x192.py` for ViTPose-S). Export mask-only files via `main.py anchor` before loading them as models. |
+| CUDA out of memory | Keep `--batch-size 1` (the default) and ensure no other processes occupy GPU memory. |
+| Output directory already exists | Pass a new `--out-dir` for a fresh run, or add `--resume` to reuse verified completed stages. |

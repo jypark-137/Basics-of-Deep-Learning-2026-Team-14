@@ -1,9 +1,0 @@
-{
-  "passed": true,
-  "same_anchor": true,
-  "same_mha_model": true,
-  "same_mlp_widths": true,
-  "same_ranking_inputs": true,
-  "same_calibration_features": true,
-  "same_neurons_within_each_before_after_pair": false
-}

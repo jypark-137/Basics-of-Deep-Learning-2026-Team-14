@@ -6,7 +6,6 @@ venv/
 .vscode/
 
 /data/
-vitpose/data/
 /checkpoints/
 /outputs/
 *.pth

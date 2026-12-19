@@ -659,6 +659,8 @@ def run(args, parser=None):
     if torch.device(args.device).type == "cuda":
         torch.cuda.manual_seed_all(args.seed)
     from mmcv import Config
+    from ..model.vit_backbone import ensure_vit_backbone
+    ensure_vit_backbone()
     from mmpose.models import build_posenet
 
     cfg = Config.fromfile(args.config)

@@ -1,206 +1,169 @@
-# Using this project
+# CLI Usage Guide
 
-This project prunes a ViTPose model for one or more animal species. The
-experiments below create **one cat-and-dog model and one separate horse model**.
+This guide covers extended CLI workflows beyond the report experiments in [README.md](README.md): selecting custom species groups, choosing neuron-ranking criteria, running full SKP + OFP derivation with optional fine-tuning, reusing checkpoints, and running pose inference on photos and videos.
 
-## Get ready
+Before starting, complete [SETUP.md](SETUP.md) and run commands from the project root (the folder containing `main.py`).
 
-Follow [SETUP.md](SETUP.md) to install the dependencies and arrange the data
-and pretrained checkpoint. Activate your environment, then open a terminal
-in the project root—the folder containing `main.py`.
+---
 
-The default locations are:
+## 1. Choose Target Species
 
-```text
-checkpoints/split_base/ap10k.pth  pretrained ViTPose-B model
-data/ap-10k/                     dataset and annotations
-outputs/                        generated models, logs and results
-```
-
-Check that the model loads:
-
-```console
-python main.py check-model
-```
-
-GPU is used automatically when available; otherwise the code uses CPU.
-Add `--device cpu` to a model command to force CPU execution.
-
-## Choose your species
-
-List the available species, then prepare your selection:
+List all available AP-10K species, then prepare annotations for a single species, a custom group, or the full dataset:
 
 ```console
 python main.py prepare --list
-python main.py prepare --species cat dog
-python main.py prepare --species horse
+python main.py prepare --species dog
+python main.py prepare --species dog fox wolf
+python main.py prepare --species antelope "argali sheep" bison buffalo cow sheep
 ```
 
-Use `--species dog` for one species, or `--species all` for every species.
-Quote names containing spaces, for example `--species cat "brown bear"`.
-Preparation creates filtered annotations and reuses the original images.
-It also saves a config with the dataset paths already filled in under
-`outputs/nuwa_prepare/<species>/split1/config.py`. Continue with the commands
-below; no Python code needs to be copied or edited.
-
-## Try a quick run
+- Species names are case-insensitive and order-independent; quote names containing spaces (e.g., `"brown bear"`, `"argali sheep"`).
+- Use `--species all` for all 54 AP-10K species.
+- `prepare` creates train and validation annotation subsets under `data/ap-10k/annotations/species/<slug>/` while reusing the original images.
+- To create a held-out **test** subset for a species group (used by `evaluate --split test`), run:
 
 ```console
-python main.py derive --species cat dog --pruning-rate 0.1 --mask-lr 1e-4 --beta-lr 1e-2 --learning-rate 1e-5 --lr-scheduler cosine --smoke-test --out-dir outputs/cat_dog_base_alpha01_lr10_smoke
+python tools/make_species_test_split.py --species dog fox wolf
 ```
 
-This checks the pipeline with ten mask updates and two calibration crops.
-It skips accuracy evaluation. Use it to confirm everything runs before
-starting a full experiment.
+- Subsequent commands automatically inherit the species list and split recorded inside a checkpoint when `--species` is omitted.
 
-## Run the full pipeline
+---
 
-Use these explicit learning-rate overrides for the 10x-reduced experiments.
-The stored defaults use the original learning rates shown in the table.
+## 2. Retraining-Free Pruning (`prune`)
 
-| Learning rate | Original | These experiments (10x lower) |
-| --- | ---: | ---: |
-| Mask | `1e-3` | `1e-4` |
-| Beta | `0.1` | `0.01` |
-| Fine-tuning, when enabled | `1e-4` | `1e-5` |
+Use `main.py prune` to compress ViTPose-B directly from the pretrained checkpoint (`--base-checkpoint`, without SKP) or from an exported SKP anchor (`--anchor`).
 
-Cats and dogs together:
+### Neuron-ranking criteria (`--ranking`)
+
+| Method | Option | Ranking signal | Labels / Backprop |
+| --- | --- | --- | :---: |
+| **NuWa-OFP** *(default)* | `--ranking nuwa` | Aggregated post-GELU activation magnitude | No / No |
+| **Taylor** | `--ranking taylor` | First-order pose-loss sensitivity via scalar gates | Yes / Yes |
+| **A3 (OBS)** | `--ranking obs` | Refit-aware FC2 reconstruction error $\|w_j\|_2^2 / [S^{-1}]_{jj}$ | No / No |
+| **Taylor+A3** | `--ranking taylor --blend-with obs --blend-lambda 0.5` | Equal-weight per-block rank blend | Yes / Yes |
+
+### Prune directly from the pretrained model (NeuWa report setting)
 
 ```console
-python main.py derive --species cat dog --device cuda:0 --pruning-rate 0.1 --mask-lr 1e-4 --beta-lr 1e-2 --learning-rate 1e-5 --lr-scheduler cosine --out-dir outputs/cat_dog_base_alpha01_lr10
+python main.py prune --base-checkpoint checkpoints/split_base/ap10k.pth --species dog fox wolf --pruning-rate 0.4 --ranking taylor --out-dir outputs/canidae_taylor
+python main.py prune --base-checkpoint checkpoints/split_base/ap10k.pth --species dog fox wolf --pruning-rate 0.4 --ranking obs --out-dir outputs/canidae_a3
 ```
 
-Horses:
+### Prune from an existing SKP anchor
 
 ```console
-python main.py derive --species horse --device cuda:0 --pruning-rate 0.1 --mask-lr 1e-4 --beta-lr 1e-2 --learning-rate 1e-5 --lr-scheduler cosine --out-dir outputs/horse_base_alpha01_lr10
+python main.py prune --anchor outputs/dog_full/anchor/anchor.pth --pruning-rate 0.4 --ranking nuwa   --out-dir outputs/dog_nuwa
+python main.py prune --anchor outputs/dog_full/anchor/anchor.pth --pruning-rate 0.4 --ranking taylor --out-dir outputs/dog_taylor
+python main.py prune --anchor outputs/dog_full/anchor/anchor.pth --pruning-rate 0.4 --ranking obs    --out-dir outputs/dog_a3
 ```
 
-Each run learns masks, prunes the Base model, and compares the original and
-generated models. Both use split 1, seed 42, batch size 1, 10,000 mask updates,
-128 calibration crops, and validation every 1,000 updates. Alpha `0.1` targets
-a 10% reduction in matrix computation (MACs); the report shows the achieved
-reduction and measured performance.
+Each `prune` run writes its compressed model to `<out-dir>/edge.pth` and its structural report to `<out-dir>/ofp_report.json`. Evaluate it with:
 
-Cosine scheduling uses 100 warmup updates and decays each rate to 10% of its
-peak by the end of its training stage. Final rates are `1e-5` for masks,
-`1e-3` for beta controls, and `1e-6` for optional fine-tuning.
+```console
+python main.py evaluate --checkpoint outputs/canidae_taylor/edge.pth
+```
 
-Use a **new output folder for each fresh run**. To fine-tune the weights after
-pruning, add `--retrain --finetune-steps 1000` to the command.
+To run multiple ranking criteria back-to-back on identical cached calibration crops and features, use `python -m nuwa.experiments.run_ranking_matrix --help`.
 
-## Find and evaluate your model
+---
 
-Results are saved separately in `outputs/cat_dog_base_alpha01_lr10/` and
-`outputs/horse_base_alpha01_lr10/`. Both folders use this layout:
+## 3. Full NuWa Pipeline: SKP + OFP + Comparison (`derive`)
 
-| File | What it contains |
+The `derive` command runs the complete two-stage NuWa pipeline—learning SKP neuron masks (10,000 updates by default), exporting an anchor model, applying OFP, and comparing the baseline, anchor, and pruned models:
+
+```console
+python main.py derive --species dog --pruning-rate 0.4 --ranking taylor --out-dir outputs/dog_derive
+```
+
+### Optional fine-tuning and learning-rate scheduling
+
+By default, `derive` is retraining-free and uses constant peak learning rates (`--mask-lr 1e-3`, `--beta-lr 0.1`, `--learning-rate 1e-4` when fine-tuning). You can enable warmup + cosine decay and optional post-pruning fine-tuning:
+
+```console
+python main.py derive --species dog --pruning-rate 0.4 --lr-scheduler cosine --warmup-steps 100 --min-lr-ratio 0.1 --retrain --finetune-steps 1000 --out-dir outputs/dog_finetuned
+```
+
+### Output directory layout (`derive`)
+
+| File | Description |
 | --- | --- |
-| `anchor/anchor.pth` | Model produced by mask learning |
-| `ofp/edge.pth` | Final pruned model |
-| `comparison/comparison.md` | Accuracy, model size, computation and timing comparison |
-| `finetune/best.pth` | Best fine-tuned model, when `--retrain` is enabled |
+| `anchor/anchor.pth` | Purified anchor model exported after SKP mask learning |
+| `anchor/best_masks.pth` | Best learned SKP masks (selected by validation AP) |
+| `ofp/edge.pth` | Final compressed model after OFP |
+| `finetune/best.pth` | Fine-tuned model *(only when `--retrain` is enabled)* |
+| `comparison/comparison.md` | Side-by-side accuracy, parameter count, MACs, and latency report *(also saved as CSV/JSON)* |
 
-Evaluate the pruned model on the selected species' validation data:
-
-```console
-python main.py evaluate --checkpoint outputs/cat_dog_base_alpha01_lr10/ofp/edge.pth
-```
+### Reusing anchors and resuming interrupted runs
 
 ```console
-python main.py evaluate --checkpoint outputs/horse_base_alpha01_lr10/ofp/edge.pth
+# Reuse an existing anchor at a different pruning rate (skips SKP)
+python main.py derive --anchor outputs/dog_derive/anchor/anchor.pth --pruning-rate 0.6 --out-dir outputs/dog_60
+
+# Export a standalone anchor from saved SKP masks
+python main.py anchor --masks outputs/dog_derive/anchor/best_masks.pth --out-dir outputs/dog_anchor
+
+# Resume a pipeline in the same output folder (reuses verified completed stages)
+python main.py derive --species dog --pruning-rate 0.4 --out-dir outputs/dog_derive --resume
 ```
 
-The species list is read from the checkpoint, so you do not need to repeat
-`--species`. Evaluation prints AP and saves predictions and metrics under
-`outputs/nuwa_eval/`.
+---
 
-## Choose a pruning method (Vanilla, Taylor, A3)
+## 4. Pose Inference on Photos and Videos
 
-Toggle the neuron-ranking method with `--ranking` on either `derive` or `prune`:
-
-| Method | Option | How it ranks neurons | Needs labels? |
-| --- | --- | --- | --- |
-| Vanilla NuWa | `--ranking nuwa` *(default)* | Average activation magnitude | No |
-| Taylor | `--ranking taylor` | Pose-loss sensitivity (gate gradients) | Yes |
-| A3 (OBS) | `--ranking obs` | Refit error after FC2 compensation | No |
-
-### Prune from an existing anchor (recommended)
-
-```console
-python main.py prune --anchor outputs/horse_base/anchor/anchor.pth --pruning-rate 0.4 --ranking nuwa   --out-dir outputs/horse_vanilla
-python main.py prune --anchor outputs/horse_base/anchor/anchor.pth --pruning-rate 0.4 --ranking taylor --out-dir outputs/horse_taylor
-python main.py prune --anchor outputs/horse_base/anchor/anchor.pth --pruning-rate 0.4 --ranking obs    --out-dir outputs/horse_a3
-```
-
-### Prune directly from the pretrained model (no mask learning)
-
-```console
-python main.py prune --base-checkpoint checkpoints/split_base/ap10k.pth --species dog --pruning-rate 0.4 --ranking taylor --out-dir outputs/dog_taylor
-```
-
-### Full pipeline (`derive`) with a chosen method
-
-```console
-python main.py derive --species horse --pruning-rate 0.4 --ranking taylor --out-dir outputs/horse_derive_taylor
-```
-
-- Each `prune` run saves its model to `<out-dir>/edge.pth`; evaluate it with
-  `python main.py evaluate --checkpoint <out-dir>/edge.pth`.
-- Add `--blend-with obs` (e.g., with `--ranking taylor`) to blend two rankings.
-- To run all three methods back-to-back on identical crops, use
-  `python -m nuwa.experiments.run_ranking_matrix --help`.
-
-## Run a model on photos and videos
-
-`predict-image` and `predict-video` work with **any** checkpoint in this
-project: the pretrained baseline, an SKP `anchor.pth`, a pruned `edge.pth`,
-or a fine-tuned `best.pth`.
+`predict-image` and `predict-video` work with **any** checkpoint produced or used by this project: the pretrained baseline, an SKP `anchor.pth`, a pruned `edge.pth`, or a fine-tuned `best.pth`.
 
 ### Photos (`predict-image`)
 
 ```console
 # Single photo
-python main.py predict-image --input path/to/horse.jpg --checkpoint outputs/horse_base/ofp/edge.pth --out outputs/vis_horse.jpg
+python main.py predict-image --input path/to/dog.jpg --checkpoint outputs/canidae_taylor/edge.pth --out outputs/vis_dog.jpg
 
-# Folder of photos
-python main.py predict-image --input path/to/photos --checkpoint outputs/horse_base/ofp/edge.pth --out-dir outputs/vis_photos
+# Directory of photos
+python main.py predict-image --input path/to/photos --checkpoint outputs/canidae_taylor/edge.pth --out-dir outputs/vis_photos
 
-# AP-10K / COCO JSON with ground-truth boxes
-python main.py predict-image --json-file data/ap-10k/annotations/species/horse/ap10k-val-split1.json --checkpoint outputs/horse_base/ofp/edge.pth --out-dir outputs/vis_horse_val --max-images 10
+# AP-10K / COCO JSON with ground-truth bounding boxes
+python main.py predict-image --json-file data/ap-10k/annotations/species/dog__fox__wolf/ap10k-val-split1.json --checkpoint outputs/canidae_taylor/edge.pth --out-dir outputs/vis_val --max-images 10
 ```
 
 ### Videos (`predict-video`)
 
 ```console
-python main.py predict-video --input path/to/video.mp4 --checkpoint outputs/horse_base/ofp/edge.pth --out outputs/vis_video.mp4
+python main.py predict-video --input path/to/video.mp4 --checkpoint outputs/canidae_taylor/edge.pth --out outputs/vis_video.mp4
 ```
 
-### Common options
+### Common inference options
 
-By default, photos and videos use the full frame (works offline with no extra
-detector weights). Add any of these flags to customize detection or output:
+By default, inference treats the full frame as one bounding box (requiring no external detector weights). Customize detection or rendering with:
 
-| Option | What it does |
+| Option | Purpose |
 | --- | --- |
-| `--detector torchvision --det-class horse` | Auto-detect animals (`animal`, `dog`, `cat`, `horse`, `all`, ...) |
-| `--bbox X1 Y1 X2 Y2` | Specify an explicit pixel box (repeat for multiple animals) |
-| `--kpt-thr 0.3 --radius 4 --thickness 1` | Adjust keypoint threshold and drawing size |
-| `--no-flip-test` | Skip flip augmentation for faster video inference |
-| `--stride 2 --max-frames 100` | Video preview: process every 2nd frame, stop at 100 frames |
-| `--save-json` | Also save predicted keypoints and boxes as JSON |
-| `--show` | Preview results live in a window (press `q` to quit) |
+| `--detector torchvision --det-class dog` | Auto-detect animals (`animal`, `dog`, `cat`, `horse`, `cow`, `sheep`, `all`, …) |
+| `--bbox X1 Y1 X2 Y2` | Explicit bounding box in pixels (repeatable for multiple animals) |
+| `--kpt-thr 0.3 --radius 4 --thickness 1` | Keypoint confidence threshold and skeleton drawing size |
+| `--no-flip-test` | Disable flip testing for faster video inference |
+| `--stride 2 --max-frames 100` | Video preview: process every 2nd frame, up to 100 frames |
+| `--save-json` | Save predicted boxes and 17 `[x, y, score]` keypoints as JSON |
+| `--show` | Display live preview window (press `q` to quit) |
 
-## Get more help
+---
 
-```console
-python main.py --help
-python main.py derive --help
-python main.py prune --help
-python main.py predict-image --help
-python main.py predict-video --help
-```
+## 5. Command Reference
 
-See [README.md](README.md) for individual stages, checkpoint reuse, profiling
-and ablation commands. See [WORKFLOW.md](WORKFLOW.md) for the research plan.
-Add `--verbose` to any command when you need detailed diagnostic output.
+| Command | Purpose |
+| --- | --- |
+| `derive` | Full pipeline: learn/reuse SKP anchor, apply OFP, and compare models |
+| `anchor` | Learn SKP masks and export an anchor, or export saved masks |
+| `prune` | Apply OFP from a pretrained baseline or an SKP anchor |
+| `evaluate` | Run official AP-10K validation or test evaluation |
+| `profile` | Measure matrix MACs, parameter count, and forward latency |
+| `compare` | Benchmark and compare baseline, anchor, and pruned checkpoints |
+| `ablate` | Run controlled pruning-rate and strategy ablations |
+| `train` | Optionally fine-tune model weights with the pose loss |
+| `prepare` | Filter AP-10K train/val annotations for selected species |
+| `predict-image` | Predict and visualize animal poses on images or COCO/AP-10K JSON |
+| `predict-video` | Predict and visualize animal poses on video files |
+| `check-model` | Verify checkpoint loading, heatmaps, and pose-loss gradients |
+| `self-test` | Run unit and numerical checks without a dataset or checkpoint |
+
+Run `python main.py <command> --help` for full options on any subcommand, and add `--verbose` for detailed diagnostics.

@@ -1,7 +1,0 @@
-{
-  "schema_version": 1,
-  "completed": true,
-  "smoke_test": false,
-  "delta_AP_points": 1.0289650806878967,
-  "comparison": "outputs/sequential/team_anchor8702_activation_40pct_20261125_102249_835711/comparison/comparison.md"
-}
