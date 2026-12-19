@@ -10,16 +10,16 @@ Keeping attention SVD truncation, per-block MLP widths, calibration crops (128 t
 | --- | --- | :---: | --- |
 | **NuWa-OFP** *(baseline)* | `--ranking nuwa` | No / No | Aggregated post-GELU activation magnitude |
 | **Taylor** | `--ranking taylor` | Yes / Yes | First-order pose-loss sensitivity via shared per-neuron scalar gates |
-| **A3** *(OBS)* | `--ranking obs` | No / No | Exact single-neuron FC2 refit error $\|w_j\|_2^2 / [S^{-1}]_{jj}$ from the damped Gram matrix $S = H^\top H$ |
-| **Taylor+A3** | `--ranking taylor --blend-with obs --blend-lambda 0.5` | Yes / Yes | Per-block rank blend ($\lambda = 0.5$) |
+| **A3** *(OBS)* | `--ranking obs` | No / No | Exact single-neuron FC2 refit error $`\lVert w_j \rVert_2^2 / [S^{-1}]_{jj}`$ from the damped Gram matrix $`S = H^\top H`$ |
+| **Taylor+A3** | `--ranking taylor --blend-with obs --blend-lambda 0.5` | Yes / Yes | Per-block rank blend (λ = 0.5) |
 
 ---
 
 ## Main Results (AP-10K Split 1, Test Set, 40% MAC Reduction)
 
-All pruned models reduce ViTPose-B from **18.52 → 11.11 GMACs** and **90.0M → 52.5M parameters** without retraining or SKP. AP and AR follow the official AP-10K protocol (equal-weight mean over per-species AP); OKS is mean own-crop OKS before NMS. Brackets show 95% confidence intervals from an image-clustered paired bootstrap ($B = 20{,}000$).
+All pruned models reduce ViTPose-B from **18.52 → 11.11 GMACs** and **90.0M → 52.5M parameters** without retraining or SKP. AP and AR follow the official AP-10K protocol (equal-weight mean over per-species AP); OKS is mean own-crop OKS before NMS. Brackets show 95% confidence intervals from an image-clustered paired bootstrap (B = 20,000).
 
-| Family | Method | GMACs | AP | AR | OKS | $\Delta$AP vs. NuWa-OFP |
+| Family | Method | GMACs | AP | AR | OKS | ΔAP vs. NuWa-OFP |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | **Canidae** *(dog, fox, wolf; n=322)* | Baseline (unpruned) | 18.52 | 79.22 | 81.50 | 0.880 | +13.43 [10.55, 15.99] |
 | | NuWa-OFP | 11.11 | 65.79 | 68.83 | 0.797 | — |

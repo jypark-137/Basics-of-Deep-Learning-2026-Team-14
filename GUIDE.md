@@ -40,7 +40,7 @@ Use `main.py prune` to compress ViTPose-B directly from the pretrained checkpoin
 | --- | --- | --- | :---: |
 | **NuWa-OFP** *(default)* | `--ranking nuwa` | Aggregated post-GELU activation magnitude | No / No |
 | **Taylor** | `--ranking taylor` | First-order pose-loss sensitivity via scalar gates | Yes / Yes |
-| **A3 (OBS)** | `--ranking obs` | Refit-aware FC2 reconstruction error $\|w_j\|_2^2 / [S^{-1}]_{jj}$ | No / No |
+| **A3 (OBS)** | `--ranking obs` | Refit-aware FC2 reconstruction error $`\lVert w_j \rVert_2^2 / [S^{-1}]_{jj}`$ | No / No |
 | **Taylor+A3** | `--ranking taylor --blend-with obs --blend-lambda 0.5` | Equal-weight per-block rank blend | Yes / Yes |
 
 ### Prune directly from the pretrained model (NeuWa report setting)
