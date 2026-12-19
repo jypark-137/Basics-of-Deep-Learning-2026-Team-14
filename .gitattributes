@@ -1,6 +1,1 @@
 nuwa/experiments/** text eol=lf
-configs/nuwa_experiments/** text eol=lf
-docs/nuwa_experiments/** text eol=lf
-notebooks/** text eol=lf
-tools/setup_nuwa_colab.py text eol=lf
-tools/verify_ofp_handoff.py text eol=lf
