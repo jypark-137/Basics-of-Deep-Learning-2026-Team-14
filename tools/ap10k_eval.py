@@ -1,6 +1,8 @@
 """NumPy re-implementation of the AP-10K evaluation path used by the project.
 
 Mirrors xtcocotools COCOeval('keypoints', use_area=True) with AP-10K sigmas,
+evaluated per category (COCOeval default useCats=1; AP/AR = unweighted mean
+over categories that have ground truth, as in the official multi-species AP),
 plus mmpose's rescoring (vis_thr) and OKS-NMS (oks_thr) from
 AnimalAP10KDataset.evaluate. Per-image match results are cached so that AP can
 be recomputed for any multiset of images (bootstrap, split-half selection).
@@ -25,6 +27,7 @@ class GroundTruth:
     def __init__(self, path):
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         self.images = {im["id"]: im for im in data["images"]}
+        self.cat_names = {c["id"]: c["name"] for c in data.get("categories", [])}
         self.name2id = {im["file_name"]: im["id"] for im in data["images"]}
         self.anns = {}
         for ann in data["annotations"]:
@@ -79,7 +82,8 @@ def oks_nms(entries):
 def detections_from_pkl(path, gt):
     """Rescore + OKS-NMS exactly as AnimalAP10KDataset.evaluate. Returns
     (kept detections, all pre-NMS entries with a 'kept' flag)."""
-    results = pickle.load(open(path, "rb"))
+    with open(path, "rb") as f:
+        results = pickle.load(f)
     per_img = {}
     for r in results:
         for i, img_path in enumerate(r["image_paths"]):
@@ -89,6 +93,9 @@ def detections_from_pkl(path, gt):
                 "keypoints": r["preds"][i], "area": float(r["boxes"][i][4]),
                 "score": float(r["boxes"][i][5]), "bbox_id": int(r["bbox_ids"][i]),
                 "image_id": img_id})
+    for img_id, ents in per_img.items():
+        for e in ents:
+            e["category_id"] = gt.crop_ann[img_id][e["bbox_id"]].get("category_id")
     kept, everything = [], []
     for img_id, ents in per_img.items():
         ents = sorted(ents, key=lambda e: e["bbox_id"])
@@ -108,7 +115,7 @@ def detections_from_pkl(path, gt):
 def detections_from_json(path):
     out = []
     for d in json.loads(Path(path).read_text()):
-        out.append({"image_id": d["image_id"], "score": d["score"],
+        out.append({"image_id": d["image_id"], "score": d["score"], "category_id": d.get("category_id"),
                     "keypoints": np.array(d["keypoints"]).reshape(-1, 3)})
     return out
 
@@ -162,21 +169,35 @@ def evaluate_image(gt_anns, dets):
             "npig": int((gt_ig == 0).sum()), "ious": ious}
 
 
-def per_image(gt, dets):
+def per_image(gt, dets, pooled=False):
+    """Match results per image and category: {image_id: {category_id: result}}.
+
+    pooled=True (or detections without category_id) evaluates all categories as
+    one, which equals the official AP only for a single species."""
+    pooled = pooled or any(d.get("category_id") is None for d in dets)
     by_img = {}
     for d in dets:
         by_img.setdefault(d["image_id"], []).append(d)
-    return {i: evaluate_image(gt.anns.get(i, []), by_img.get(i, [])) for i in gt.image_ids}
+    out = {}
+    for i in gt.image_ids:
+        gts, ds = gt.anns.get(i, []), by_img.get(i, [])
+        if pooled:
+            out[i] = {None: evaluate_image(gts, ds)}
+            continue
+        cats = {g["category_id"] for g in gts} | {d["category_id"] for d in ds}
+        out[i] = {c: evaluate_image([g for g in gts if g["category_id"] == c],
+                                    [d for d in ds if d["category_id"] == c]) for c in cats}
+    return out
 
 
-def accumulate(cache, image_list):
-    """AP/AR (COCO definitions) over a multiset of images."""
-    scores = np.concatenate([cache[i]["scores"] for i in image_list])
-    tp = np.concatenate([cache[i]["tp"] for i in image_list], axis=1)
-    ig = np.concatenate([cache[i]["ig"] for i in image_list], axis=1)
-    npig = sum(cache[i]["npig"] for i in image_list)
+def _ap_ar(entries):
+    """COCO AP/AR of one category over a list of per-image match results."""
+    npig = sum(e["npig"] for e in entries)
     if npig == 0:
-        return np.nan, np.nan
+        return None
+    scores = np.concatenate([e["scores"] for e in entries])
+    tp = np.concatenate([e["tp"] for e in entries], axis=1)
+    ig = np.concatenate([e["ig"] for e in entries], axis=1)
     order = np.argsort(-scores, kind="mergesort")
     tp, ig = tp[:, order], ig[:, order]
     tps = np.cumsum(tp & ~ig, axis=1).astype(float)
@@ -196,3 +217,26 @@ def accumulate(cache, image_list):
                 q[ri] = pr[pi]
         aps.append(q.mean())
     return float(np.mean(aps)), float(np.mean(ars))
+
+
+def per_category(cache, image_list):
+    """{category_id: (AP, AR)} over a multiset of images (categories with ground truth only)."""
+    groups = {}
+    for i in image_list:
+        for c, e in cache[i].items():
+            groups.setdefault(c, []).append(e)
+    out = {}
+    for c, entries in groups.items():
+        r = _ap_ar(entries)
+        if r is not None:
+            out[c] = r
+    return out
+
+
+def accumulate(cache, image_list):
+    """Official AP/AR: unweighted mean over categories (COCOeval useCats=1)."""
+    cats = per_category(cache, image_list)
+    if not cats:
+        return np.nan, np.nan
+    return (float(np.mean([v[0] for v in cats.values()])),
+            float(np.mean([v[1] for v in cats.values()])))
